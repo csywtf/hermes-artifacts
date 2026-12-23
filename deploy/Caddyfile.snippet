@@ -1,0 +1,6 @@
+# Caddy site block for artifactd's public (viewer) listener.
+# Tailnet-only for now: bind to the tailscale interface/address or keep DNS
+# private to the tailnet; opening it to the internet is a Caddy/ACL change.
+eris-artifacts.csy.wtf {
+	reverse_proxy artifactd:9132
+}
