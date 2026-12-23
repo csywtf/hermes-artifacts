@@ -733,7 +733,7 @@ function ArtifactsPage({ ctx }) {
     jsx(Banner, { kind: 'error', children: error, onClose: () => setError('') }),
     jsx(Banner, { kind: 'ok', children: notice, onClose: () => setNotice('') }),
     config && config.configured === false
-      ? jsx(Banner, { kind: 'info', children: 'artifactd is not configured for this Hermes install: set ARTIFACTS_ADMIN_TOKEN (and ARTIFACTS_BASE_URL if artifactd is not at ' + (config.base_url || 'http://artifactd:9131') + ').' })
+      ? jsx(Banner, { kind: 'info', children: 'artifactd is not configured for this Hermes install: set ARTIFACTS_ADMIN_TOKEN (and ARTIFACTS_BASE_URL if artifactd is not at ' + (config.base_url || 'http://127.0.0.1:9131') + ').' })
       : null,
     body(),
   ] })
