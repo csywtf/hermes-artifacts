@@ -549,13 +549,16 @@ Published HTML is unchanged except artifactd injects **one** script tag before
 `</head>` (or at end of body if no head):
 
 ```html
-<script src="/sdk/artifacts.js" data-slug="…" defer></script>
+<script src="/sdk/artifacts.js" data-slug="…"></script>
 ```
 
 (Alternative considered: inline bootstrap script. External file keeps HTML
 byte-identical in storage and lets the SDK be updated/cached. HTML stays
 self-contained apart from this injected tag; it must tolerate being an opaque
-file too.)
+file too. The tag is **not** deferred: it sits in `<head>` and blocks parsing
+just long enough that the page's own inline scripts can use
+`window.artifacts` immediately — with `defer`, a page script at the end of
+`<body>` would run before the SDK and see `undefined`.)
 
 SDK surface:
 
