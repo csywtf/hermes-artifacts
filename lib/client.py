@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-DEFAULT_BASE_URL = "http://artifactd:9131"
+DEFAULT_BASE_URL = "http://127.0.0.1:9131"
 
 
 class ArtifactsError(Exception):

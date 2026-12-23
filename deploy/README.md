@@ -6,14 +6,16 @@
    openssl rand -hex 32   # -> ARTIFACTS_COOKIE_SECRET
    ```
 2. On the Docker host, clone this repo and add `deploy/docker-compose.snippet.yml`
-   as an `artifactd` service to the existing Hermes compose file (same network as
-   the Hermes gateway so `http://artifactd:9131` resolves from inside Hermes).
-   Create `/opt/data/artifacts` first (owned by uid 10001 in the container).
+   as an `artifactd` service to the existing Hermes compose file. The service
+   uses `network_mode: host` like the Hermes gateway: viewer on `0.0.0.0:9132`,
+   admin on `127.0.0.1:9131` (so Hermes reaches it at `http://127.0.0.1:9131`).
+   Create `/opt/data/artifacts` first (owned by uid 10001 in the container:
+   `sudo mkdir -p /opt/data/artifacts && sudo chown 10001:10001 /opt/data/artifacts`).
 3. `docker compose up -d artifactd`
 4. Add `deploy/Caddyfile.snippet` to Caddy's config and reload Caddy.
-   Only port 9132 is proxied; 9131 stays internal.
-5. In Hermes's env set `ARTIFACTS_BASE_URL=http://artifactd:9131` and
-   `ARTIFACTS_ADMIN_TOKEN=<the same admin token>`.
+   Only port 9132 is proxied; 9131 stays on loopback.
+5. In Hermes's env set `ARTIFACTS_ADMIN_TOKEN=<the same admin token>`
+   (`ARTIFACTS_BASE_URL` defaults to `http://127.0.0.1:9131`).
 6. Install the plugin: `hermes plugins install csywtf/hermes-artifacts --enable`
    and restart the gateway so the tools and the Desktop "Artifacts" page load.
 
