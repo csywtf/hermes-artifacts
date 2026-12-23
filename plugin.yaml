@@ -1,0 +1,40 @@
+name: hermes-artifacts
+label: Artifacts
+kind: standalone
+version: "0.1.0"
+manifest_version: 2
+api_version: 1
+requires_hermes: ">=0.21.5"
+description: >
+  Publish single-file HTML artifacts to a self-hosted artifactd service and manage them from the
+  agent or the Desktop app: owner-only publishing, share links, per-visitor identities, and a small
+  MongoDB-style document store (common `db` and per-user `myDb`) that published pages reach through
+  the injected `window.artifacts` SDK.
+author: Casey Wolfe
+license: MIT
+homepage: https://github.com/csywtf/hermes-artifacts
+tags: [artifacts, html, publish, desktop, database]
+provides_tools:
+  - artifact_publish
+  - artifact_update
+  - artifact_list
+  - artifact_delete
+  - artifact_share
+  - artifact_revoke_share
+  - artifact_data
+requires_env:
+  - name: ARTIFACTS_ADMIN_TOKEN
+    description: "artifactd admin bearer token (from the artifactd deployment)"
+    secret: true
+config_schema:
+  base_url:
+    type: str
+    env: ARTIFACTS_BASE_URL
+    default: "http://artifactd:9131"
+    label: "artifactd admin URL"
+    description: "Base URL of the artifactd admin listener (internal network)"
+  admin_token:
+    type: secret
+    env: ARTIFACTS_ADMIN_TOKEN
+    label: "artifactd admin token"
+    description: "Bearer token for the artifactd admin API"

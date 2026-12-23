@@ -1,0 +1,11 @@
+{
+  "name": "hermes-artifacts",
+  "label": "Artifacts",
+  "description": "Self-hosted HTML artifacts: publish, share links, per-visitor identities, and document data",
+  "icon": "Archive",
+  "version": "0.1.0",
+  "tab": {
+    "hidden": true
+  },
+  "api": "plugin_api.py"
+}
