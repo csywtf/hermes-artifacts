@@ -14,6 +14,12 @@
 - **Rollout**: the server checks every ~3 minutes which commit of the plugin is installed in
   `/opt/data/plugins/hermes-artifacts` and runs the matching image. To ship a change:
   push to `main` → wait for Actions to pass → run `hermes plugins update hermes-artifacts`.
+- **Restart after plugin updates that change `dashboard/plugin_api.py`**: the gateway's
+  `reload-plugins` path (what `hermes plugins update` triggers) refreshes agent tools and platform
+  adapters but does **not** remount already-mounted `/api/plugins/<name>/` dashboard routes — the
+  web server keeps serving the old module until it restarts. New agent tools are likewise
+  "deferred: next session". So after updating, restart Hermes/gateway; startup re-imports the
+  plugin API and picks up anything the update added.
 - **Health gate**: `/health` must return 200 on **both** the admin (9131) and viewer (9132) ports, or
   the update is rolled back to the previous image and that commit is skipped. Push a fix as a new
   commit. Rollback covers code only, not data — keep database changes backwards compatible.
