@@ -3,7 +3,7 @@
   "label": "Artifacts",
   "description": "Self-hosted HTML artifacts: publish, share links, per-visitor identities, and document data",
   "icon": "Archive",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "tab": {
     "hidden": true
   },

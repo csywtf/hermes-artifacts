@@ -1,7 +1,7 @@
 name: hermes-artifacts
 label: Artifacts
 kind: standalone
-version: "0.1.0"
+version: "0.1.1"
 manifest_version: 2
 api_version: 1
 requires_hermes: ">=0.21.5"

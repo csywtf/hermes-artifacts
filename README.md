@@ -53,8 +53,9 @@ Desktop; the app says the desktop half is "on the remote backend's disk" and poi
   once; the sidebar entry and command-palette "Open Artifacts" show up.
 
 Because the install pins the reviewed commit, **any change to `desktop/plugin.js` needs the
-Desktop half reinstalled** (same Install from Git flow with **Force**). Changes to the Python side
-only need the server rollout + a gateway restart.
+Desktop half reinstalled** (same Install from Git flow; bump the version in `plugin.yaml` and
+`dashboard/manifest.json` first — an update that leaves the version unchanged is skipped).
+Changes to the Python side only need the server rollout + a gateway restart.
 
 The plugin needs two settings in the Hermes env (`.env` / Settings → Plugins → Artifacts):
 

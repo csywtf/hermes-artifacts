@@ -8,4 +8,4 @@ Two FastAPI apps in one process:
 See docs/SPEC.md for the design this implements.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
