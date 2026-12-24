@@ -147,8 +147,8 @@ ARTIFACT_DELETE_SCHEMA: dict[str, Any] = {
 ARTIFACT_SHARE_SCHEMA: dict[str, Any] = {
     "name": "artifact_share",
     "description": (
-        "Create a share link for an artifact. Anyone who opens the link gets their own personal link "
-        "(?k= secret) and their own per-visitor data; revoking the link ends all of them. "
+        "Create a share link for an artifact. Anyone who opens the link gets their own personal "
+        "/s/<personal_token> link and their own per-visitor data; revoking the link ends all of them. "
         "Default is NO expiry; pass expires_in ('7d', '24h', '30m') for temporary links."
     ),
     "parameters": {
@@ -326,8 +326,8 @@ def handle_share(args: dict, **kw) -> str:
                 "expires_at": share["expires_at"],
                 "label": share.get("label"),
                 "note": (
-                    "Anyone who opens this link gets their own personal link (?k= secret) on the "
-                    "interstitial page; each visitor's myDb data is separate. Revoke with artifact_revoke_share."
+                    "Anyone who opens this link gets their own personal link (/s/<personal_token>) "
+                    "that serves the artifact in place; each visitor's myDb data is separate. Revoke with artifact_revoke_share."
                 ),
             }
         )
