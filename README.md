@@ -34,8 +34,27 @@ ARTIFACTS_COOKIE_SECURE=0 \
 
 ```sh
 hermes plugins install csywtf/hermes-artifacts --enable
-# restart the gateway; the "Artifacts" page appears in the Desktop sidebar
+# restart the gateway (new agent tools + dashboard plugin_api.py routes load at startup)
 ```
+
+### Desktop page (second install, on the Mac app)
+
+The Desktop app loads page plugins from **its own** `~/.hermes/desktop-plugins/`, not from the
+remote backend's disk. Installing the agent half on the server does not put the page on the
+Desktop; the app says the desktop half is "on the remote backend's disk" and points you at
+**Install from Git**:
+
+- Desktop → Settings → Capabilities → Plugins → Install from Git
+  - repo: `https://github.com/csywtf/hermes-artifacts.git` (or `csywtf/hermes-artifacts`)
+  - check the **Desktop** target so Electron clones `desktop/plugin.js` onto the Mac
+  - when the agent half is already installed on the server, **Force** reinstall is required
+    (the plugin folder exists) — it only replaces the halves, no data is lost
+- The desktop half ships opt-in (package marker): toggle **Artifacts** on in the Plugins list
+  once; the sidebar entry and command-palette "Open Artifacts" show up.
+
+Because the install pins the reviewed commit, **any change to `desktop/plugin.js` needs the
+Desktop half reinstalled** (same Install from Git flow with **Force**). Changes to the Python side
+only need the server rollout + a gateway restart.
 
 The plugin needs two settings in the Hermes env (`.env` / Settings → Plugins → Artifacts):
 
