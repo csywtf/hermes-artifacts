@@ -273,7 +273,7 @@ function OverviewTab({ ctx, art, reload, onDelete }) {
             jsx(Btn, { danger: true, disabled: busy, onClick: doDelete, children: busy ? 'Deleting…' : 'Yes, delete' }),
             jsx(Btn, { onClick: () => setConfirmDelete(false), children: 'Cancel' }),
           ] })
-        : jsx('div', null, jsx(Btn, { danger: true, onClick: () => setConfirmDelete(true), children: 'Delete artifact…' })),
+        : jsx('div', { children: jsx(Btn, { danger: true, onClick: () => setConfirmDelete(true), children: 'Delete artifact…' }) }),
     ] }),
   ] })
 }
@@ -645,7 +645,7 @@ function ArtifactDetail({ ctx, artId, onBack, onDeleted, onListChanged }) {
   if (loading) return jsx('div', { className: 'text-sm text-muted-foreground p-4', children: 'Loading…' })
   if (!art) return jsxs('div', { className: 'flex flex-col gap-3 p-4', children: [
     jsx(Banner, { kind: 'error', children: error || 'Not found' }),
-    jsx('div', null, jsx(Btn, { onClick: onBack, children: '← Back' })),
+    jsx('div', { children: jsx(Btn, { onClick: onBack, children: '← Back' }) }),
   ] })
 
   return jsxs('div', { className: 'flex flex-col gap-4', children: [
