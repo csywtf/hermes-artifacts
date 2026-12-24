@@ -22,3 +22,27 @@ jobs:
           node-version: "20"
       - name: Syntax check desktop plugin
         run: node --check desktop/plugin.js
+
+  # One image per commit on main. The server runs the one that matches the
+  # plugin version installed in Hermes.
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: >
+          docker build -f deploy/Dockerfile -t "$IMAGE"
+          --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" .
+      - name: Push
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE"
