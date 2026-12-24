@@ -1,7 +1,7 @@
 /**
  * Hermes Artifacts — Desktop page for the self-hosted artifactd service.
  *
- * Route: /artifacts (sidebar "Artifacts" + command palette).
+ * Route: /hermes-artifacts (sidebar "Artifacts" + command palette; /artifacts is the app's built-in Library).
  * Backend: dashboard/plugin_api.py mounted at /api/plugins/hermes-artifacts/.
  */
 import {
@@ -13,7 +13,7 @@ import { jsx, jsxs } from 'react/jsx-runtime'
 import { useState, useEffect, useCallback } from 'react'
 
 const ID = 'hermes-artifacts'
-const PAGE = '/artifacts'
+const PAGE = '/hermes-artifacts'
 
 async function api(ctx, method, path, body) {
   const opts = { method, timeoutMs: 30000 }
@@ -761,7 +761,7 @@ export default {
         area: PALETTE_AREA,
         data: {
           id: ID + '.open',
-          label: 'Open Artifacts',
+          label: 'Open Artifacts (published)',
           keywords: ['artifacts', 'publish', 'html', 'share'],
           run: () => host.navigate(PAGE),
         },
