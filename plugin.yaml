@@ -30,9 +30,9 @@ config_schema:
   base_url:
     type: str
     env: ARTIFACTS_BASE_URL
-    default: "http://127.0.0.1:9131"
+    default: "http://artifactd:9131"
     label: "artifactd admin URL"
-    description: "Base URL of the artifactd admin listener (internal network)"
+    description: "Base URL of the artifactd admin listener on the shared Docker network (default http://artifactd:9131)"
   admin_token:
     type: secret
     env: ARTIFACTS_ADMIN_TOKEN

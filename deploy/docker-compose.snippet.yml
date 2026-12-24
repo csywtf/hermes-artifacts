@@ -1,28 +1,44 @@
-# Add to the existing Hermes docker-compose.yml (same host as the Hermes
-# gateway container, which uses network_mode: host).
+# Reference compose service for artifactd.
+#
+# NOTE: production on the Hermes home server is managed by the server itself
+# (image, env, ports and volumes are set there); this file is a starting point
+# for a manual deployment or a fresh host.
+#
+# Networking: attach `artifactd` to the SAME user-defined Docker bridge network
+# as the Hermes gateway container so `http://artifactd:9131` resolves from
+# inside Hermes. Docker's default bridge does not resolve container names.
 services:
   artifactd:
+    image: ghcr.io/csywtf/hermes-artifacts:latest   # or build from ..
     build:
       context: ..
       dockerfile: deploy/Dockerfile
     container_name: artifactd
     restart: unless-stopped
-    network_mode: host
+    networks:
+      - hermes
     environment:
       ARTIFACTS_DATA_DIR: /data
       ARTIFACTS_PUBLIC_ORIGIN: ${ARTIFACTS_PUBLIC_ORIGIN:-https://eris-artifacts.csy.wtf}
       ARTIFACTS_ADMIN_TOKEN: ${ARTIFACTS_ADMIN_TOKEN}
       ARTIFACTS_COOKIE_SECRET: ${ARTIFACTS_COOKIE_SECRET}
-      # viewer listens on all interfaces (Caddy edge proxies to :9132)
       ARTIFACTS_VIEWER_HOST: 0.0.0.0
       ARTIFACTS_VIEWER_PORT: "9132"
-      # admin stays on loopback: reachable by the host-network Hermes gateway only
-      ARTIFACTS_ADMIN_HOST: 127.0.0.1
+      ARTIFACTS_ADMIN_HOST: 0.0.0.0
       ARTIFACTS_ADMIN_PORT: "9131"
     volumes:
-      - /opt/data/artifacts:/data
+      - /srv/artifacts:/data          # container runs as uid 10001; chown the host dir to 10001:10001
+    # Ports stay on the Docker network; only the viewer is published to a proxy.
+    expose:
+      - "9132"
+      - "9131"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:9132/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
+
+networks:
+  hermes:
+    external: true
+    name: ${HERMES_DOCKER_NETWORK:-hermes}

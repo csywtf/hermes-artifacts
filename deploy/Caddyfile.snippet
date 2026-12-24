@@ -1,6 +1,8 @@
-# Caddy site block for artifactd's public (viewer) listener.
-# Tailnet-only for now: bind to the tailscale interface/address or keep DNS
-# private to the tailnet; opening it to the internet is a Caddy/ACL change.
+# Caddy site block for artifactd's viewer listener (port 9132).
+# Tailnet-only for now: keep DNS/ACL private to the tailnet.
+# If Caddy runs as a container on the same Docker network, upstream is artifactd:9132;
+# if Caddy runs on another host (the "Caddy edge"), use that host's address for the
+# Hermes/artifactd box instead.
 eris-artifacts.csy.wtf {
 	reverse_proxy artifactd:9132
 }

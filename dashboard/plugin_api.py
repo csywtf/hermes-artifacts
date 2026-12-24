@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 
 router = APIRouter()
 
-DEFAULT_BASE_URL = "http://127.0.0.1:9131"
+DEFAULT_BASE_URL = "http://artifactd:9131"
 MAX_HTML_BYTES = 2 * 1024 * 1024
 
 

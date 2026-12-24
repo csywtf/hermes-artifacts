@@ -40,7 +40,7 @@ hermes plugins install csywtf/hermes-artifacts --enable
 The plugin needs two settings in the Hermes env (`.env` / Settings → Plugins → Artifacts):
 
 - `ARTIFACTS_ADMIN_TOKEN` — artifactd admin bearer token (tools are hidden when unset)
-- `ARTIFACTS_BASE_URL` — artifactd admin URL (default `http://127.0.0.1:9131`)
+- `ARTIFACTS_BASE_URL` — artifactd admin URL on the shared Docker network (default `http://artifactd:9131`)
 
 ## Deploy artifactd
 
