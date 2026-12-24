@@ -19,8 +19,9 @@ def test_share_defaults_and_redemption(admin, viewer):
     assert share["expires_at"] is None  # default: no expiry
     assert share["url"].startswith("http://testserver/s/")
 
-    a, continue_path = visitor_client(viewer, share["url"])
-    assert "/a/shared/?k=" in continue_path
+    a, personal_path = visitor_client(viewer, share["url"])
+    assert personal_path.startswith("/s/")
+    assert "artifacts.js" in a.get(personal_path).text  # stays on the personal URL, no redirect
     me = a.get("/a/shared/api/me").json()
     assert me["slug"] == "shared" and me["visitor_id"].startswith("vis_")
 
@@ -137,10 +138,10 @@ def test_revocation_and_expiry(admin, viewer, svc):
     v = TestClient(viewer.app, base_url="http://testserver", raise_server_exceptions=False)
     assert v.get(share3["url"].split("http://testserver", 1)[1]).status_code == 404
 
-    # bad secret -> 404 page + auth.denied event
-    assert viewer.get("/a/revocable/?k=nope").status_code == 404
+    # unknown token -> 404 page + auth.denied event
+    assert viewer.get("/s/nope").status_code == 404
     denied = admin.get(
-        "/admin/v1/events", params={"artifact_id": art["id"], "kind": "auth.denied"}, headers=auth()
+        "/admin/v1/events", params={"kind": "auth.denied"}, headers=auth()
     ).json()["items"]
     assert denied and all("nope" not in str(e) for e in denied)
 

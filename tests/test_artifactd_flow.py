@@ -9,10 +9,12 @@ def test_publish_owner_preview_flow(admin, viewer):
     assert art["version"] == 1
     assert art["url"] == "http://testserver/a/server-snapshot/"
 
-    # No session: the page is a 404, the API is a JSON 401
-    r = viewer.get("/a/server-snapshot/")
-    assert r.status_code == 404
-    assert "text/html" in r.headers["content-type"]
+    # No session: the owner URL redirects to Hermes login; the API is a JSON 401
+    r = viewer.get("/a/server-snapshot/", follow_redirects=False)
+    assert r.status_code == 302
+    loc = r.headers["location"]
+    assert loc.startswith("http://testserver/login?next=")
+    assert "owner-bridge" in loc and "server-snapshot" in loc
     r = viewer.get("/a/server-snapshot/api/me")
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "unauthorized"

@@ -36,7 +36,7 @@ def test_artifact_lifecycle(admin, viewer):
     assert r.status_code == 200 and r.json()["version"] == 2
     assert r.json()["url"] == "http://testserver/a/my-page/"
     tok = admin.post(f"/admin/v1/artifacts/{aid}/preview-token", headers=auth()).json()["url"]
-    assert "/a/my-page/?owner=" in tok
+    assert "/o/" in tok
     from conftest import owner_client
 
     v = owner_client(admin, viewer, aid)

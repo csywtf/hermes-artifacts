@@ -186,7 +186,11 @@ def test_dashboard_proxy(admin, tmp_path):
     assert c.get("/api/plugins/hermes-artifacts/artifacts").json()["items"][0]["slug"] == "via-proxy"
     assert c.get(f"/api/plugins/hermes-artifacts/artifacts/{aid}").json()["current_version"] == 1
     tok = c.post(f"/api/plugins/hermes-artifacts/artifacts/{aid}/preview-token").json()
-    assert "/a/via-proxy/?owner=" in tok["url"]
+    assert "/o/" in tok["url"]
+
+    # owner sign-in bridge (the web server's /login?next= returns here after auth)
+    br = c.get("/api/plugins/hermes-artifacts/owner-bridge?slug=via-proxy", follow_redirects=False)
+    assert br.status_code == 302 and "/o/" in br.headers["location"]
 
     # share
     sh = c.post(f"/api/plugins/hermes-artifacts/artifacts/{aid}/shares", json={"label": "desk"})

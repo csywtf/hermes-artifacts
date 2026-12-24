@@ -35,8 +35,10 @@ class Config:
     default_limit: int = 50
     max_limit: int = 200
 
-    owner_session_seconds: int = 12 * 3600
+    owner_session_seconds: int = 30 * 24 * 3600
     visitor_session_seconds: int = 365 * 24 * 3600
+    # Hermes web app origin used for owner sign-in; derived from public_origin when unset
+    hermes_origin: str = ""
     audit_retention_days: int = 365
     audit_record_ip: bool = True
 
@@ -45,6 +47,24 @@ class Config:
     viewer_port: int = 9132
     admin_host: str = "127.0.0.1"
     admin_port: int = 9131
+
+    def hermes_login_origin(self) -> str:
+        """Origin of the Hermes web app that authenticates the owner.
+
+        Set ARTIFACTS_HERMES_ORIGIN to override. Default: the public origin with an
+        `eris-artifacts.` host label replaced by `eris.` (e.g.
+        https://eris-artifacts.csy.wtf -> https://eris.csy.wtf).
+        """
+        if self.hermes_origin:
+            return self.hermes_origin.rstrip("/")
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(self.public_origin)
+        host = parts.hostname or ""
+        if host.startswith("eris-artifacts."):
+            host = "eris." + host[len("eris-artifacts."):]
+        netloc = host + (f":{parts.port}" if parts.port else "")
+        return f"{parts.scheme}://{netloc}"
 
     @property
     def db_path(self) -> Path:
@@ -86,6 +106,7 @@ class Config:
             max_docs_per_artifact=_int("ARTIFACTS_MAX_DOCS", cls.max_docs_per_artifact),
             max_total_bytes_per_artifact=_int("ARTIFACTS_MAX_TOTAL_BYTES", cls.max_total_bytes_per_artifact),
             owner_session_seconds=_int("ARTIFACTS_OWNER_SESSION_SECONDS", cls.owner_session_seconds),
+            hermes_origin=os.environ.get("ARTIFACTS_HERMES_ORIGIN", "").strip(),
             viewer_host=os.environ.get("ARTIFACTS_VIEWER_HOST", cls.viewer_host),
             viewer_port=_int("ARTIFACTS_VIEWER_PORT", cls.viewer_port),
             admin_host=os.environ.get("ARTIFACTS_ADMIN_HOST", cls.admin_host),

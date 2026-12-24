@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 router = APIRouter()
 
@@ -234,6 +234,25 @@ def delete_artifact(art_id: str):
 def preview_token(art_id: str):
     try:
         return _call("POST", f"/admin/v1/artifacts/{q(art_id)}/preview-token")
+    except Exception as exc:
+        return _err(exc)
+
+
+@router.get("/owner-bridge")
+def owner_bridge(slug: str = ""):
+    """Hermes-authenticated owner sign-in bridge.
+
+    Reached from https://<hermes>/login?next=/plugins/hermes-artifacts/owner-bridge?slug=<slug>
+    (the web server's login only allows same-origin next paths, and the Caddy edge rewrites
+    /plugins/hermes-artifacts/* to /api/plugins/hermes-artifacts/*). Hermes has verified the
+    session by the time this runs; mint a single-use artifactd owner code and hand the browser
+    over to artifactd's /o/<code>.
+    """
+    if not slug:
+        return JSONResponse({"error": {"code": "invalid", "message": "slug is required"}}, status_code=400)
+    try:
+        res = _call("POST", f"/admin/v1/artifacts/{q(slug)}/owner-codes")
+        return RedirectResponse(res["url"], status_code=302)
     except Exception as exc:
         return _err(exc)
 

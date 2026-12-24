@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS visitors (
 CREATE INDEX IF NOT EXISTS visitors_artifact ON visitors (artifact_id);
 CREATE INDEX IF NOT EXISTS visitors_share ON visitors (share_id);
 
+CREATE TABLE IF NOT EXISTS owner_codes (
+  code_hash   TEXT PRIMARY KEY,
+  artifact_id TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  used_at     INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS events (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   ts          INTEGER NOT NULL,

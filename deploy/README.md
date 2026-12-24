@@ -27,6 +27,17 @@
 - **Secrets**: artifactd reads `ARTIFACTS_ADMIN_TOKEN` and `ARTIFACTS_COOKIE_SECRET` from
   `/opt/data/.env`; the server picks up changes within ~3 minutes. After changing either, the Hermes
   gateway needs a restart.
+- **Owner sign-in**: `https://eris-artifacts.csy.wtf/a/<slug>/` without an owner cookie redirects to
+  Hermes's login (`https://eris.csy.wtf/login?next=/plugins/hermes-artifacts/owner-bridge?slug=<slug>`).
+  After login Hermes returns to the plugin's authenticated `owner-bridge` route, which mints a
+  one-time artifactd owner code and redirects to `https://eris-artifacts.csy.wtf/o/<code>`; that
+  exchange sets the owner cookie (30 days) and lands on `/a/<slug>/`.
+  This needs one Caddy rule on the Hermes site (`eris.csy.wtf`): rewrite
+  `/plugins/hermes-artifacts/*` → `/api{uri}` → the Hermes web server (see
+  `deploy/Caddyfile.snippet`). Hermes's `/login?next=` only allows same-origin paths and rejects
+  `/api/*`, which is why the alias exists.
+  Visitors never use this: their personal link is `https://eris-artifacts.csy.wtf/s/<personal_token>`
+  and serves the page in place.
 - **Domain**: published pages run on a `csy.wtf` address (same site as Casey's other apps). Don't put
   untrusted HTML or scripts from the web into an artifact. Share links only open for people on the
   tailnet.
@@ -56,8 +67,10 @@
    ```sh
    docker compose --env-file /etc/hermes-artifacts.env -f deploy/docker-compose.snippet.yml up -d --build artifactd
    ```
-5. Caddy: proxy `eris-artifacts.csy.wtf` → the viewer port (9132) — see `deploy/Caddyfile.snippet`.
-   Only the viewer is proxied; admin 9131 stays on the Docker network.
+5. Caddy: proxy `eris-artifacts.csy.wtf` → the viewer port (9132), and add the
+   `/plugins/hermes-artifacts/*` → `/api/plugins/hermes-artifacts/*` alias on the Hermes site for
+   owner sign-in — see `deploy/Caddyfile.snippet`. Only the viewer is proxied; admin 9131 stays on
+   the Docker network.
 6. In Hermes's env set `ARTIFACTS_ADMIN_TOKEN=<the same admin token>`; `ARTIFACTS_BASE_URL` defaults
    to `http://artifactd:9131`.
 7. Restart the gateway so the tools and the Desktop "Artifacts" page load the setting.

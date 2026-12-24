@@ -70,33 +70,37 @@ def publish(admin: TestClient, title: str = "Test Page", html: str = PAGE, slug:
 
 
 def owner_client(admin: TestClient, viewer: TestClient, slug: str) -> TestClient:
-    """A viewer TestClient carrying an owner cookie (via the preview-token flow)."""
+    """A viewer TestClient carrying an owner cookie (via the one-time owner-code flow)."""
     r = admin.post("/admin/v1/artifacts/{}/preview-token".format(slug), headers=auth())
     assert r.status_code == 200, r.text
     url = r.json()["url"]
+    assert "/o/" in url
     path = url.split("http://testserver", 1)[1]
-    window: dict = {}
     v = TestClient(viewer.app, base_url="http://testserver", raise_server_exceptions=False)
     resp = v.get(path, follow_redirects=False)
     assert resp.status_code == 302, resp.text
+    assert resp.headers["location"].startswith("/a/")
     resp2 = v.get(resp.headers["location"])
     assert resp2.status_code == 200, resp2.text
     return v
 
 
 def visitor_client(viewer: TestClient, share_url: str) -> tuple[TestClient, str]:
-    """Open /s/<token> as a new visitor. Returns (client, continue_url_path)."""
+    """Open a share link as a new visitor.
+
+    Returns (client, personal_path). The client has already opened the personal
+    link once (so it holds the visitor cookie and the artifact page loaded at /s/<token>).
+    """
+    import re as _re
+
     path = share_url.split("http://testserver", 1)[1]
     v = TestClient(viewer.app, base_url="http://testserver", raise_server_exceptions=False)
     r = v.get(path)
     assert r.status_code == 200, r.text
-    body = r.text
-    marker = 'href="http://testserver'
-    i = body.index(marker) + len('href="http://testserver')
-    j = body.index('"', i)
-    continue_path = body[i:j].replace("&amp;", "&")
-    r2 = v.get(continue_path, follow_redirects=False)
-    assert r2.status_code == 302, r2.text
-    r3 = v.get(r2.headers["location"])
-    assert r3.status_code == 200, r3.text
-    return v, continue_path
+    m = _re.search(r"http://testserver(/s/[A-Za-z0-9_-]+)", r.text)
+    assert m, r.text[:500]
+    personal_path = m.group(1)
+    r2 = v.get(personal_path, follow_redirects=False)
+    assert r2.status_code == 200, r2.text
+    assert "artifacts.js" in r2.text
+    return v, personal_path

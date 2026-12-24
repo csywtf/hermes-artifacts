@@ -578,6 +578,63 @@ class Store:
             ).fetchone()["c"]
         return {"shares": shares, "visitors": visitors}
 
+    # ---- owner sign-in codes (one-time, short-lived) -------------------
+    def create_owner_code(self, id_or_slug: str, ttl_seconds: int = 120) -> dict[str, Any]:
+        """Mint a single-use owner sign-in code (exchanged at /o/<code> for an owner cookie)."""
+        art = self.get_artifact(id_or_slug)
+        code = secrets.token_urlsafe(32)
+        ts = now_ms()
+        expires_at = ts + int(ttl_seconds) * 1000
+        with connect(self.db_path) as conn:
+            conn.execute(
+                "DELETE FROM owner_codes WHERE expires_at < ? OR used_at IS NOT NULL", (ts - 24 * 3600 * 1000,)
+            )
+            conn.execute(
+                "INSERT INTO owner_codes (code_hash, artifact_id, created_at, expires_at) VALUES (?,?,?,?)",
+                (hash_secret(code), art["id"], ts, expires_at),
+            )
+        return {
+            "code": code,
+            "artifact_id": art["id"],
+            "slug": art["slug"],
+            "url": f"{self.cfg.public_origin}/o/{code}",
+            "expires_in": int(ttl_seconds),
+        }
+
+    def consume_owner_code(self, code: str) -> dict[str, Any] | None:
+        """Exchange an owner sign-in code for the artifact (or None when invalid/used/expired)."""
+        ts = now_ms()
+        h = hash_secret(code)
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT * FROM owner_codes WHERE code_hash = ?", (h,)).fetchone()
+            if row is None or row["used_at"] is not None or row["expires_at"] <= ts:
+                return None
+            art = conn.execute("SELECT * FROM artifacts WHERE id = ?", (row["artifact_id"],)).fetchone()
+            if art is None:
+                return None
+            conn.execute("UPDATE owner_codes SET used_at = ? WHERE code_hash = ?", (ts, h))
+            self._event(conn, art["id"], "owner.signin", "owner", {"slug": art["slug"]})
+            return self._row_artifact(art)
+
+    # ---- personal link lookup ------------------------------------------
+    def resolve_visitor_token(self, secret: str) -> dict[str, Any] | None:
+        """Resolve a personal-link token to (visitor, artifact) when active, else None."""
+        ts = now_ms()
+        with connect(self.db_path) as conn:
+            row = conn.execute("SELECT * FROM visitors WHERE secret_hash = ?", (hash_secret(secret),)).fetchone()
+            if row is None or row["revoked_at"] is not None:
+                return None
+            if row["expires_at"] is not None and row["expires_at"] <= ts:
+                return None
+            share = conn.execute("SELECT revoked_at FROM shares WHERE id = ?", (row["share_id"],)).fetchone()
+            if share is None or share["revoked_at"] is not None:
+                return None
+            art = conn.execute("SELECT * FROM artifacts WHERE id = ?", (row["artifact_id"],)).fetchone()
+            if art is None:
+                return None
+            conn.execute("UPDATE visitors SET last_seen_at = ? WHERE id = ?", (ts, row["id"]))
+            return {"visitor": self._row_visitor(row), "artifact": self._row_artifact(art)}
+
     def purge_events(self) -> int:
         with connect(self.db_path) as conn:
             cur = conn.execute("DELETE FROM events")

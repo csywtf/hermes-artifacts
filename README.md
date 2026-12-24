@@ -49,9 +49,12 @@ See [`deploy/README.md`](deploy/README.md) (`deploy/Dockerfile`, `docker-compose
 
 ## How it fits together
 
-- Artifacts are **owner-only** until `artifact_share` creates a link. Opening `/s/<token>` mints a
-  visitor identity and shows a personal-link interstitial; the visitor continues to
-  `/a/<slug>/?k=<secret>` which becomes their bookmark (cookie session).
+- Artifacts are **owner-only** until `artifact_share` creates a link. The owner opens
+  `/a/<slug>/` by signing in through Hermes (the gateway hands back a one-time code at `/o/<code>`
+  that sets the owner cookie).
+- Opening a share link `/s/<share_token>` mints a visitor and shows "your personal link" page with
+  the visitor's own `/s/<personal_token>` URL to copy. That URL serves the page in place — it is
+  the bookmark and works on other devices (no redirect to `/a/<slug>/`). `?k=` is gone.
 - Published HTML is served with one injected `<script src="/sdk/artifacts.js" data-slug="...">` in
   `<head>`. The SDK exposes `window.artifacts.ready` plus `db` (common) and `myDb` (per-visitor)
   stores with `get/put/patch/del/list/find/count`.

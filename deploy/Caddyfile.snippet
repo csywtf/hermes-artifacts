@@ -6,3 +6,17 @@
 eris-artifacts.csy.wtf {
 	reverse_proxy artifactd:9132
 }
+
+# On the Hermes site (eris.csy.wtf), add an alias for the owner sign-in bridge.
+# Hermes's /login?next= only accepts same-origin paths and rejects /api/*, so
+# artifactd redirects to /login?next=/plugins/hermes-artifacts/owner-bridge?slug=<slug>
+# and Caddy rewrites that prefix to the plugin's authenticated API route:
+#
+# eris.csy.wtf {
+# 	@artifacts_bridge path /plugins/hermes-artifacts/*
+# 	handle @artifacts_bridge {
+# 		rewrite * /api{uri}
+# 		reverse_proxy <hermes-gateway-upstream>
+# 	}
+# 	# ... existing site config ...
+# }

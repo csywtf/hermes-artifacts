@@ -10,7 +10,6 @@ from typing import Any
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from .auth import owner_session_token
 from .datastore import ConflictError, DataError, QuotaError
 from .errors import ApiError, error_response
 
@@ -148,13 +147,11 @@ def create_admin_app(svc) -> FastAPI:
         return svc.store.delete_artifact(art["id"], docs_deleted=docs_deleted)
 
     @app.post("/admin/v1/artifacts/{art_id}/preview-token", dependencies=[auth])
-    def preview_token(art_id: str):
+    @app.post("/admin/v1/artifacts/{art_id}/owner-codes", dependencies=[auth])
+    def owner_code(art_id: str):
+        """Mint a one-time owner sign-in code (120s): exchanging it at /o/<code> sets the owner cookie."""
         art = svc.store.get_artifact(art_id)
-        token = owner_session_token(cfg.cookie_secret, cfg.owner_session_seconds)
-        return {
-            "url": f"{cfg.public_origin}/a/{art['slug']}/?owner={token}",
-            "expires_in": cfg.owner_session_seconds,
-        }
+        return svc.store.create_owner_code(art["id"], ttl_seconds=120)
 
     # ---- shares --------------------------------------------------------
     @app.post("/admin/v1/artifacts/{art_id}/shares", status_code=201, dependencies=[auth])

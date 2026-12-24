@@ -11,10 +11,10 @@ from typing import Any
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
-from .auth import COOKIE_NAME, hash_ip, verify_payload, visitor_session_token
+from .auth import COOKIE_NAME, hash_ip, owner_session_token, verify_payload, visitor_session_token
 from .datastore import ConflictError, DataError, QuotaError
 from .errors import ApiError, error_response
-from .serve import error_page, inject_sdk, interstitial_page
+from .serve import error_page, inject_sdk, personal_page
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -40,16 +40,25 @@ def _ip_hash(svc, request: Request) -> str | None:
     return hash_ip(client_ip(request), svc.cfg.cookie_secret)
 
 
-def _set_cookie(response: Response, svc, token: str) -> None:
+def _set_cookie(response: Response, svc, token: str, max_age: int | None = None) -> None:
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
-        max_age=svc.cfg.visitor_session_seconds,
+        max_age=max_age or svc.cfg.visitor_session_seconds,
         httponly=True,
         secure=svc.cfg.cookie_secure,
         samesite="lax",
         path="/",
     )
+
+
+def _page_headers() -> dict[str, str]:
+    return {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "frame-ancestors 'none'",
+    }
 
 
 def _not_found_html() -> HTMLResponse:
@@ -109,63 +118,77 @@ def create_viewer_app(svc) -> FastAPI:
         raise ApiError("unauthorized", "no session")
 
     # ---- page + auth bootstrap -----------------------------------------
+    def _artifact_page(art: dict[str, Any]) -> HTMLResponse:
+        _art, _version, html = svc.store.current_html(art["id"])
+        return HTMLResponse(content=inject_sdk(html, art["slug"]), headers=_page_headers())
+
+    def _hermes_login_redirect(slug: str) -> RedirectResponse:
+        """Send the browser to Hermes's login, which returns to the owner bridge for this slug."""
+        from urllib.parse import quote
+
+        next_path = f"/plugins/hermes-artifacts/owner-bridge?slug={quote(slug, safe='')}"
+        target = f"{svc.cfg.hermes_login_origin()}/login?next={quote(next_path, safe='')}"
+        return RedirectResponse(url=target, status_code=302)
+
     @app.get("/a/{slug}/", response_model=None)
     def page(slug: str, request: Request):
-        # Owner preview bootstrap: ?owner=<short-lived token> -> cookie -> clean URL
-        owner = request.query_params.get("owner")
-        if owner:
-            payload = verify_payload(owner, svc.cfg.cookie_secret)
-            if payload and payload.get("role") == "owner":
-                try:
-                    svc.store.get_artifact(slug)
-                except ApiError:
-                    return _not_found_html()
-                resp = RedirectResponse(url=f"/a/{slug}/", status_code=302)
-                _set_cookie(resp, svc, visitor_session_token_or_owner(owner))
-                return resp
-        # Visitor personal link: ?k=<secret> -> validate -> cookie -> clean URL
-        k = request.query_params.get("k")
-        if k:
-            try:
-                art = svc.store.get_artifact(slug)
-            except ApiError:
-                return _not_found_html()
-            vis = svc.store.resolve_visitor(art["id"], k)
-            if vis is None:
-                svc.store.record_event(
-                    art["id"], "auth.denied", "anon", {"path": "/a/", "reason": "bad_or_revoked_secret"},
-                    ip_hash=_ip_hash(svc, request),
-                )
-                return _not_found_html()
-            token = visitor_session_token(
-                svc.cfg.cookie_secret, art["id"], vis["id"], vis["share_id"], svc.cfg.visitor_session_seconds
-            )
-            resp = RedirectResponse(url=f"/a/{slug}/", status_code=302)
-            _set_cookie(resp, svc, token)
-            return resp
-        # Normal page load: needs an owner or visitor session, and a published artifact
+        """Owner URL. With a valid owner (or visitor) cookie: serve the page.
+
+        No session: redirect to Hermes login (the bridge mints a one-time owner code
+        that comes back to /o/<code>). Visitors normally stay on their /s/<token> link.
+        """
         try:
             sess = _resolve_session(request, slug)
-            if sess.artifact["status"] != "published":
-                raise ApiError("not_found", "artifact is not published")
-            _art, version, html = svc.store.current_html(sess.artifact["id"])
         except ApiError as exc:
-            if exc.code == "unauthorized":
-                svc.store.record_event(None, "auth.denied", "anon", {"path": "/a/", "reason": "no_session"}, ip_hash=_ip_hash(svc, request))
+            if exc.code == "not_found":
+                return _not_found_html()
+            svc.store.record_event(
+                None, "auth.denied", "anon", {"path": "/a/", "reason": "no_session"}, ip_hash=_ip_hash(svc, request)
+            )
+            return _hermes_login_redirect(slug)
+        if sess.artifact["status"] != "published":
             return _not_found_html()
-        body = inject_sdk(html, slug)
-        return HTMLResponse(
-            content=body,
-            headers={
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-                "Referrer-Policy": "no-referrer",
-                "Content-Security-Policy": "frame-ancestors 'none'",
-            },
-        )
+        return _artifact_page(sess.artifact)
+
+    @app.get("/o/{code}", response_model=None)
+    def owner_code(code: str):
+        """Exchange a one-time owner sign-in code for the owner cookie, then go to /a/<slug>/."""
+        art = svc.store.consume_owner_code(code)
+        if art is None:
+            return HTMLResponse(
+                error_page(
+                    "Sign-in link not valid",
+                    "This sign-in link is invalid, already used, or expired. Open the artifact page again to sign in.",
+                ),
+                status_code=404,
+                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+            )
+        token = owner_session_token(svc.cfg.cookie_secret, svc.cfg.owner_session_seconds)
+        resp = RedirectResponse(url=f"/a/{art['slug']}/", status_code=302)
+        _set_cookie(resp, svc, token, max_age=svc.cfg.owner_session_seconds)
+        return resp
 
     @app.get("/s/{token}", response_model=None)
-    def redeem(token: str, request: Request):
+    def share_or_personal(token: str, request: Request):
+        """One URL space for two token kinds, told apart by hash lookup:
+
+        * personal token (visitor secret) -> serve the artifact right here at /s/<token>
+          (the URL stays put: bookmarkable, works on other devices), refreshing the cookie.
+        * share token -> mint a new visitor and show the personal-link page with the new
+          /s/<personal-token> URL to copy and a Continue button. No cookie, no redirect.
+        """
+        vis = svc.store.resolve_visitor_token(token)
+        if vis is not None:
+            art = vis["artifact"]
+            if art["status"] != "published":
+                return _not_found_html()
+            v = vis["visitor"]
+            resp = _artifact_page(art)
+            _set_cookie(
+                resp, svc,
+                visitor_session_token(svc.cfg.cookie_secret, art["id"], v["id"], v["share_id"], svc.cfg.visitor_session_seconds),
+            )
+            return resp
         try:
             info = svc.store.redeem_share(
                 token,
@@ -173,14 +196,19 @@ def create_viewer_app(svc) -> FastAPI:
                 user_agent=request.headers.get("user-agent"),
             )
         except ApiError:
+            # redeem_share's own audit row rolls back with its failed transaction; record it here.
+            svc.store.record_event(
+                None, "auth.denied", "anon", {"path": "/s/", "reason": "bad_or_revoked_link"},
+                ip_hash=_ip_hash(svc, request),
+            )
             return HTMLResponse(
                 error_page("Link not available", "This share link is invalid, expired, or has been revoked."),
                 status_code=404,
                 headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
             )
-        continue_url = f"{svc.cfg.public_origin}/a/{info['slug']}/?k={info['secret']}"
+        personal_url = f"{svc.cfg.public_origin}/s/{info['secret']}"
         return HTMLResponse(
-            content=interstitial_page(info["title"], continue_url),
+            content=personal_page(info["title"], personal_url),
             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"},
         )
 
@@ -361,11 +389,6 @@ def create_viewer_app(svc) -> FastAPI:
     app.include_router(make_data_router("common", "db"))
     app.include_router(make_data_router("user", "my"))
     return app
-
-
-def visitor_session_token_or_owner(owner_token: str) -> str:
-    """The ?owner= value is already a signed cookie token; reuse it verbatim."""
-    return owner_token
 
 
 def _int_param(raw: str | None, default: int, lo: int, hi: int) -> int:

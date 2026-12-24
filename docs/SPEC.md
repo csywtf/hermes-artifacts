@@ -288,9 +288,10 @@ share link mints one; no account exists anywhere.
 | `expires_at` | int nullable | min(link expiry, own expiry) |
 | `revoked_at` | int nullable | |
 
-Share URL: `https://eris-artifacts.csy.wtf/s/<token>` — the only way in for anyone who isn't
-the owner. Opening it mints a `visitor` (+ secret), shows the **personal-link
-interstitial**, then redirects to `/a/<slug>/?k=<secret>` (see §6.3).
+Share URL: `https://eris-artifacts.csy.wtf/s/<share_token>` — the only way in for anyone
+who isn't the owner. Opening it mints a `visitor` (+ secret) and shows the
+**personal-link page**; the visitor's own link is also under `/s/`
+(`/s/<personal_token>`) and serves the artifact in place (see §6.3).
 
 ### 5.6 Audit log (in v1)
 
@@ -328,9 +329,10 @@ Kinds (closed list; adding one is a schema change):
 | `data.delete` | doc delete | `{collection, doc_id, visitor_id?}` |
 | `data.reset` | reset collection/all | `{collection?, docs_deleted}` |
 | `share.create` / `share.revoke` | link lifecycle | `{share_id, expires_at, label?}` (never token) |
-| `share.redeem` | `/s/<token>` opened | `{share_id, visitor_id}` |
+| `share.redeem` | share link `/s/<share_token>` opened | `{share_id, visitor_id}` |
+| `owner.signin` | one-time owner code exchanged at `/o/<code>` | `{slug}` |
 | `visitor.create` / `visitor.revoke` | mint/revoke identity | `{visitor_id, share_id?, reason?}` |
-| `auth.denied` | bad/missing session, bad `?k=`, revoked link | `{path, reason}` — never the secret itself |
+| `auth.denied` | bad/missing session, bad share/personal token, revoked link | `{path, reason}` — never the secret itself |
 | `config.change` | admin token/limits/settings changed (optional) | `{fields}` |
 
 Rules:
@@ -361,15 +363,15 @@ Rules:
 
 | Principal | How authenticated | Sees |
 |---|---|---|
-| Owner | Hermes app (desktop) via `plugin_api.py`; agent tools via admin token | everything, all artifacts |
+| Owner | Hermes web login via the owner bridge (`/login` → `/plugins/hermes-artifacts/owner-bridge` → `/o/<code>` → owner cookie); desktop page via `plugin_api.py`; agent tools via admin token | everything, all artifacts |
 | Agent tool | `ARTIFACTS_ADMIN_TOKEN` | same as owner (it acts for the owner) |
-| Visitor | opened a share link → personal URL `?k=<secret>` → `art_sess` cookie | that artifact's common + own per-user data; never other visitors' |
+| Visitor | opened a share link → personal URL `/s/<personal_token>` → `art_sess` cookie | that artifact's common + own per-user data; never other visitors' |
 | (deferred) Signed-in viewer | Hermes account / magic link | per §16 |
 
 There is no anonymous principal. An artifact is **owner-only until a share link
-is created**; every request without a valid `art_sess` or `owner_sess` gets the
-"ask the owner for a link" page (404 with no artifact details, so slugs can't be
-probed).
+is created**: `/a/<slug>/` without a session redirects to Hermes login (owner
+sign-in, §6.3); the viewer API returns 401; unknown or invalid tokens get a 404
+page with no artifact details, so slugs can't be probed.
 
 ### 6.2 Data scoping: common vs per-user
 
@@ -395,47 +397,62 @@ exposes two stores with identical methods:
   need no configuration; the API simply does nothing.
 - Quotas, rate limits and `_visitor` stamping still apply to both stores.
 
-### 6.3 Viewer session and the personal link
+### 6.3 Owner sign-in (via Hermes) and the personal link
 
-**The personal link (visitor secret).** No accounts. Every share link mints a
-capability URL unique to each visitor:
+**Owner access: Hermes login bridge.** `GET /a/<slug>/` is the owner URL. Without a
+valid owner cookie it redirects to Hermes's login; the gateway verifies the owner
+and hands back a one-time code:
+
+1. No valid owner `art_sess` → `302 https://eris.csy.wtf/login?next=/plugins/hermes-artifacts/owner-bridge%3Fslug%3D<slug>`.
+   Hermes's login accepts only same-origin paths and rejects `/api/*`, hence the
+   `/plugins/hermes-artifacts/*` alias that the Caddy edge rewrites to the
+   plugin's `/api/plugins/hermes-artifacts/*` router.
+2. After Hermes authenticates the browser (password/provider login, or an
+   existing Hermes session), it returns to the bridge. The bridge, running
+   inside Hermes's authenticated web server, calls
+   `POST /admin/v1/artifacts/{slug}/owner-codes` and redirects the browser to
+   `https://eris-artifacts.csy.wtf/o/<code>`.
+3. `GET /o/<code>`: artifactd consumes the one-time code (120 s TTL, single use),
+   sets the signed owner `art_sess` cookie (30 days) and redirects to `/a/<slug>/`.
+4. A visitor cookie hitting `/a/<slug>/` is served the page (no redirect). A
+   visitor with no cookie at `/a/<slug>/` is sent through Hermes login — their
+   normal entry point is their personal `/s/<token>` link.
+
+The desktop page's "Open in browser (owner preview)" uses the same `/o/<code>`
+exchange (`POST /admin/v1/artifacts/{id}/preview-token`), so there is no
+reusable `?owner=` token in URLs.
+
+**The personal link (visitor secret) lives at `/s/<token>`.** No accounts. One URL
+space, two token kinds, told apart by hash lookup (both are 256-bit random
+tokens; share ids `shr_…` stay admin-only and never appear in URLs):
 
 1. Owner shares `https://eris-artifacts.csy.wtf/s/<share_token>`.
 2. Visitor opens it. artifactd creates a `visitor` row (new `vis_…` id, 32-byte
-   random secret, hash stored), and serves a one-page interstitial — "This link
-   is yours. Bookmark it — it's how you keep your data on another device" —
-   whose Continue button is `https://eris-artifacts.csy.wtf/a/<slug>/?k=<secret>`. (Also
-   shown once in a banner above the artifact; the artifact's own HTML is not
-   modified for it — the top bar belongs to artifactd.)
-3. On `GET /a/<slug>/?k=<secret>`, artifactd looks up `sha256(secret)`,
-   validates it belongs to this artifact and is unexpired/unrevoked, sets the
-   `art_sess` cookie (`{artifact_id, visitor_id, link_id, exp}`), and serves the
-   page. The `?k=` stays in the address bar so the visitor can copy/bookmark/
-   open it on another device; the SDK never reads or logs it.
-4. On a new device: opening the same `?k=` URL re-establishes the same
-   `visitor_id` (same cookie, same data). On the original device the cookie
-   alone suffices.
+   random secret, hash stored) and serves the "Your personal link is ready"
+   page: the personal URL `https://eris-artifacts.csy.wtf/s/<personal_token>`
+   with a Copy button and a Continue button. No cookie is set and nothing
+   redirects — the personal URL is the credential.
+3. `GET /s/<personal_token>`: artifactd resolves the visitor secret, sets or
+   refreshes the `art_sess` cookie and serves the artifact HTML directly **at
+   that URL**. It never redirects to `/a/<slug>/`: the visitor stays on
+   `/s/<personal_token>`, so bookmarking it or opening it on another device
+   gives back the same visitor identity and data.
+4. The page's SDK calls still go to `/a/<slug>/api/…` on the same origin, so the
+   cookie authenticates them.
 
-Consequences, stated plainly in the interstitial:
+Consequences, stated plainly on the personal-link page:
 - Anyone who has the personal URL **is** that visitor — it's a bearer
   credential. Leaking it hands over the data. (Owner can revoke the visitor or
   the parent link in the admin UI.)
 - Clearing cookies / losing the URL loses access to that visitor's data (no
-  accounts = no recovery). The owner can still see and export it.
+  accounts = no recovery). The owner can still see and reset it.
 - Revoking or expiring the parent share link invalidates every visitor minted
   from it; an individual visitor can also be revoked on its own.
 
-**No other door.** Nothing is publicly readable. `GET /a/<slug>/` (and
-`/api/…`) without a valid `art_sess` is a 404 with no
-artifact details — even for a published artifact. The owner gets in via a
-short-lived `owner_sess` from the desktop preview/admin page. To let anyone
-else in, the owner creates a share link (§5.5). There is no anonymous or
-ephemeral viewer identity: every visitor was minted by a link.
-
 **Cookie.** Host-only `art_sess` on `eris-artifacts.csy.wtf` (HttpOnly, SameSite=Lax,
-Secure, Path=/a/<slug>), signed payload `{artifact_id, link_id, visitor_id,
-exp}`. A `?k=` wins over an existing cookie for a different
-visitor (last `?k=` opened sets the identity).
+Secure, Path=/), signed payload `{role, artifact_id, link_id?, visitor_id?, exp}`.
+Owner cookie TTL 30 days; visitor cookie 365 days, re-minted on each
+`/s/<personal_token>` visit.
 
 **CSRF.** Artifact API accepts state-changing requests only with a same-origin
 `Origin`/`Referer` match or a custom `X-Artifact-Client: sdk` header. No CORS.
@@ -443,14 +460,15 @@ visitor (last `?k=` opened sets the identity).
 **Secrets.** Tokens never appear in the HTML. Share-link tokens and visitor
 secrets are 32 bytes base64url, hashed at rest, revocable, optionally expiring
 (no expiry is the default). `Referrer-Policy: no-referrer` on every response so
-`?k=` / `/s/…` never leaks to third-party CDNs the artifact loads.
+`/s/<token>` never leaks to third-party CDNs the artifact loads.
 
 ### 6.4 Access resolution (pseudocode)
 
 ```
 principal = owner   if owner_sess
           = visitor (valid art_sess with visitor_id)
-          = deny -> 404 (no artifact details)
+          = none -> /a/<slug>/ redirects to Hermes login; API -> 401;
+                    /s/<unknown token> -> 404 (no artifact details)
 
 # no read/write permission layer — every authenticated principal may use both stores
 
@@ -501,7 +519,8 @@ public Caddy route (route `/admin/*` restricted to Docker network / loopback).
 
 | Method + path | Purpose |
 |---|---|
-| `GET /a/{slug}/` | latest version HTML, SDK bootstrapped (see §8). No version URLs: it always serves the current version. Honours `?k=<secret>`: validates the visitor secret, sets `art_sess`, serves the page |
+| `GET /a/{slug}/` | owner URL: latest version HTML, SDK bootstrapped (see §8). No version URLs: always the current version. Owner cookie → serve; visitor cookie → serve; no session → `302` to Hermes login (`/login?next=/plugins/hermes-artifacts/owner-bridge?slug=<slug>`) |
+| `GET /o/{code}` | exchange a one-time owner sign-in code (120 s, single use) for the owner cookie → `302 /a/{slug}/` |
 | `GET /sdk/artifacts.js` | SDK, cacheable, versioned |
 | `GET /a/{slug}/api/me` | `{slug, version, visitor_id?}` |
 | `GET /a/{slug}/api/db/{collection}` | prefix list: `?prefix=&limit=50&cursor=&include=meta|body` |
@@ -513,7 +532,7 @@ public Caddy route (route `/admin/*` restricted to Docker network / loopback).
 | `DELETE /a/{slug}/api/db/{collection}/{doc}` | delete |
 | `POST /a/{slug}/api/db/{collection}:bulk` | v2: `{puts:[…], deletes:[…]}` one transaction |
 | `GET /a/{slug}/api/db/{collection}:watch` | **v2** SSE for changes |
-| `GET /s/{token}` | redeem share link: mint visitor → interstitial → `/a/{slug}/?k=<secret>` |
+| `GET /s/{token}` | dual-purpose by hash lookup. Share token → mint visitor → "Your personal link is ready" page showing `/s/<personal_token>` (Copy + Continue), no cookie, no redirect. Personal token → resolve visitor → set/refresh `art_sess` → serve the artifact HTML in place at `/s/<token>` (never redirects to `/a/<slug>/`) |
 
 **Two stores, same routes.** Every `/a/{slug}/api/db/…` route exists verbatim
 under `/a/{slug}/api/my/…` for the visitor-scoped store (`my`). `db` = common
@@ -622,8 +641,8 @@ Two operations under one tool, clearly reported: **new version** vs
 ### `artifact_share`
 Input: `id`, `expires_in?` (e.g. `"7d"`, `"24h"`; omitted = no expiry, the
 default), `label?`. Returns `{share_url, expires_at, share_id}`. Tell the user:
-anyone who opens it gets their own personal link (`?k=`); revoking ends all of
-them.
+anyone who opens it gets their own personal link (`/s/<personal_token>`);
+revoking ends all of them.
 
 ### `artifact_revoke_share`
 Input: `share_id`. Returns confirmation (also revokes every visitor minted).
@@ -708,7 +727,7 @@ directly; published previews open in a browser tab (§16.8).
 | XSS in admin UI via title/description/JSON | React escaping; JSON viewer as text; no raw HTML rendering in admin page. |
 | CSRF against artifact API | SameSite=Lax cookie + require same-origin `Origin` on writes; no CORS. |
 | Share token guessing/leak | 256-bit tokens, hashed at rest, no expiry by default (optional expiry), revocable, counters. Token in URL leaks via referrer → `Referrer-Policy: no-referrer` on `/s/*` and all artifact responses. |
-| Visitor personal URL (`?k=`) leaked or shared | It is a bearer credential by design; stated in the interstitial. 256-bit secret, hashed at rest, revocable individually or via parent link, expires with the link. Never logged; redacted from access logs; `no-referrer` so CDNs don't see it. |
+| Visitor personal URL (`/s/<token>`) leaked or shared | It is a bearer credential by design; stated on the personal-link page. 256-bit secret, hashed at rest, revocable individually or via parent link, expires with the link. Never logged; redacted from access logs; `no-referrer` so CDNs don't see it. |
 | Visitor data read by another visitor | `_visitor` is stamped server-side on write and force-injected into every read/find/list filter; client-supplied `_visitor` is ignored/rejected; update/delete verify ownership before acting. |
 | Untrusted HTML exfiltrating its own artifact data | That is its own data; the API is scoped per artifact (no cross-artifact queries) and link possession is the only gate. |
 | Resource abuse from shared pages | Per-IP + per-artifact rate limits; doc/collection/byte quotas; request body caps; SQLite busy timeout + single writer thread. |
@@ -763,15 +782,31 @@ browser tab, not an iframe — §16.8).
 - `artifactd` container in the existing Hermes compose/Docker setup:
   - internal admin listener `:9131`, public viewer listener `:9132`
   - volume `/opt/data/artifacts` (SQLite + contents/)
-- Caddy: `eris-artifacts.csy.wtf` (or chosen host) → `reverse_proxy artifactd:9132`
-  (admin port never published through Caddy). Reachable **tailnet only for now**;
-  opening it to the internet later is a Caddy/ACL change, no app change.
-- Env: `ARTIFACTS_ADMIN_TOKEN` (long random), `ARTIFACTS_BASE_URL`,
+- `artifactd` runs in its own container on the same Docker bridge as the Hermes
+  container; the admin listener (`:9131`) is reachable only as
+  `http://artifactd:9131` from Hermes, never published outside the bridge.
+  Viewer listens on `:9132`.
+- Caddy: `eris-artifacts.csy.wtf` → `reverse_proxy artifactd:9132`. Reachable
+  **tailnet only for now**; opening it to the internet later is a Caddy/ACL
+  change, no app change.
+- Caddy (Hermes site, `eris.csy.wtf`): one alias route is required for owner
+  sign-in, because Hermes's `/login?next=` accepts only same-origin paths and
+  rejects `/api/*`:
+  `/plugins/hermes-artifacts/*` → rewrite `/api{uri}` → the Hermes web server.
+  It lands on the plugin's authenticated `owner-bridge` route.
+- Env: `ARTIFACTS_ADMIN_TOKEN` (long random), `ARTIFACTS_COOKIE_SECRET`,
+  `ARTIFACTS_BASE_URL=http://artifactd:9131`,
   `ARTIFACTS_PUBLIC_ORIGIN=https://eris-artifacts.csy.wtf`, `ARTIFACTS_DATA_DIR=/data`.
+  Optional: `ARTIFACTS_HERMES_ORIGIN` (default derived: `eris-artifacts.<domain>`
+  → `eris.<domain>`).
+- Images: every push to `main` builds `ghcr.io/csywtf/hermes-artifacts:<sha>`;
+  the server runs the image matching the plugin commit in
+  `/opt/data/plugins/hermes-artifacts` and rolls back if `/health` fails on
+  either port. Ship with: push → CI passes → `hermes plugins update hermes-artifacts`.
 - DNS: `eris-artifacts.csy.wtf` A/AAAA record or Caddy DNS challenge (depends on how
   `eris.csy.wtf` is set up).
-- Hermes `.env`: `ARTIFACTS_ADMIN_TOKEN`, base URL in plugin settings.
-- Restart gateway after enabling plugin.
+- Hermes `.env`: `ARTIFACTS_ADMIN_TOKEN`, `ARTIFACTS_BASE_URL`, `ARTIFACTS_COOKIE_SECRET`.
+- Restart gateway after enabling plugin / changing env.
 
 ---
 
@@ -783,7 +818,7 @@ browser tab, not an iframe — §16.8).
 - artifactd: schema, admin API (create/list/get/versions/patch/delete, db
   admin CRUD + `:find` + reset, events), audit log writes + read API, viewer
   API (page, /a/<slug>/, SDK get/put/patch/del/list/find/count), MontyDB store
-  wiring, static SDK, owner-only serving (owner_sess; no public access at all),
+  wiring, static SDK, owner-only serving (Hermes-login owner bridge → `/o/<code>` cookie; no public access at all),
   cookie session, no share links yet.
 - Hermes plugin: `artifact_publish`, `artifact_update`, `artifact_list`,
   `artifact_delete`; `plugin_api.py` proxy.
@@ -794,7 +829,7 @@ browser tab, not an iframe — §16.8).
 
 **M2 — sharing + per-user data**
 - share links as the only way to share (create/revoke/optional-expiry/redeem);
-  every redemption mints a visitor + personal link (`?k=`) + interstitial;
+  every redemption mints a visitor + personal link (`/s/<token>`, served in place) + personal-link page;
   visitor-scoped `myDb` enforcement (`_visitor` stamping + filter injection);
   visitors list/revoke in admin; rate limits; quota enforcement.
 
@@ -818,8 +853,10 @@ All questions resolved; nothing open for v1.
 5. **Slug** — title-derived slug with a uniqueness suffix.
 6. **Signed-in viewers** — deferred. No durable login; clearing cookies and
    losing the personal link loses access; the owner keeps the data.
-7. **Per-visitor UX** — interstitial says "bookmark this link — it's yours";
-   the `?k=` secret stays in the URL query so it works on a second device.
+7. **Per-visitor UX** — the personal link is a first-class `/s/<token>` URL that
+   serves the page in place (no redirect to `/a/<slug>/`); it works on a second
+   device and is the bookmark. Both share tokens and personal tokens are 256-bit
+   random; share ids (`shr_…`) never appear in URLs.
 8. **Preview of a published page** — opens in a browser tab (no admin iframe
    in v1; CSP `frame-ancestors` not needed).
 9. **Versions** — no version URLs. The slug URL always serves the current
@@ -859,8 +896,10 @@ All questions resolved; nothing open for v1.
 
 // POST /admin/v1/artifacts/{id}/shares
 {"label": "for Bijou"}                      // optional "expires_in_seconds"; omitted = never expires
-// -> 201 {"id": "shr_…", "url": "https://eris-artifacts.csy.wtf/s/<token>", "expires_at": null}
-//      opening the URL mints a visitor → interstitial → https://eris-artifacts.csy.wtf/a/<slug>/?k=<secret>
+// -> 201 {"id": "shr_…", "url": "https://eris-artifacts.csy.wtf/s/<share_token>", "expires_at": null}
+//      opening the URL mints a visitor → "Your personal link is ready" page with
+//      https://eris-artifacts.csy.wtf/s/<personal_token> (Copy + Continue). That personal URL
+//      serves the artifact in place; /s/<token> tells share tokens from personal tokens by hash lookup.
 ```
 
 ## Appendix B — SDK usage sketch
